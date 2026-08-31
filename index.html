@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mechanism Lab - Continuous Crank with Hidden Unbound Links</title>
+<style>
+  :root{--bg:#121826;--panel:#171d2b;--panel2:#1f2636;--text:#edf2ff;--muted:#9fb0d3;--accent:#4f74b8;--good:#58d19f;--warn:#f0b35a;--bad:#f26d7d;}
+  *{box-sizing:border-box;user-select:none;}
+  body{margin:0;min-height:100vh;background:linear-gradient(180deg,#0f1320,#121826);color:var(--text);font-family:'Segoe UI',Roboto,sans-serif;padding:16px;}
+  .app{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;}
+  .canvas-wrap{background:var(--panel);border:1px solid #242d42;border-radius:16px;padding:10px;}
+  .side{width:470px;max-width:100%;display:flex;flex-direction:column;gap:10px;}
+  .card{background:var(--panel);border:1px solid #242d42;border-radius:16px;padding:12px;}
+  canvas{background:#222a3e;border-radius:10px;display:block;cursor:grab;}
+  canvas:active{cursor:grabbing;}
+  .btn{border:0;border-radius:999px;padding:8px 11px;background:#2a3550;color:#fff;font-weight:600;font-size:12px;margin-right:6px;margin-bottom:6px;cursor:pointer;}
+  .btn.active{background:var(--accent);}
+  .btn.good{background:#2f7f61;}
+  .btn.warn{background:#a17320;}
+  .btn.bad{background:#9b4a59;}
+  .row{display:flex;flex-wrap:wrap;gap:8px;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  input,select{width:100%;padding:8px 10px;border-radius:999px;border:1px solid #35405c;background:#121826;color:#fff;}
+  .muted{color:var(--muted);font-size:12px;line-height:1.35;}
+  .box{background:#121826;border:1px solid #2a3550;border-radius:12px;padding:10px;font-size:12px;line-height:1.45;}
+  .badge{display:inline-flex;padding:5px 10px;border-radius:999px;background:#232c41;border:1px solid #2f3a56;color:#cfe0ff;font-size:12px;}
+  .list{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;}
+  .item{background:var(--panel2);border:1px solid #2a3550;border-radius:12px;padding:8px;font-size:12px;}
+  .error{color:#ff9da8;font-weight:700;}
+  #driveLabel{font-weight:600;}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="canvas-wrap"><canvas id="scene" width="1220" height="780"></canvas></div>
+  <div class="side">
+    <div class="card">
+      <b>Mechanism Lab</b>
+      <div class="muted">Continuous rotation of the link that is kinematically capable of it. For Grashof Double Rocker linkages, the coupler (the only link able to complete a full revolution) drives the mechanism automatically; crank and follower angles are computed as outputs and will oscillate rather than sweep continuously.</div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button class="btn active" id="selectToolBtn">Select/Pan</button>
+        <button class="btn" id="nodeToolBtn">Node</button>
+        <button class="btn" id="revoluteToolBtn">Joint (Revolute)</button>
+        <button class="btn" id="linkToolBtn">Link</button>
+        <button class="btn good" id="calcDofBtn">Calculate DOF</button>
+        <button class="btn warn" id="solveBtn">Validate</button>
+        <button class="btn bad" id="clearBtn">Clear</button>
+        <button class="btn" id="resetPanBtn">Reset Pan</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <div><div class="muted">Ground (L1)</div><select id="groundSelect"></select></div>
+        <div><div class="muted">Ground angle (deg, fixed)</div><input id="groundAngleInput" type="number" value="0"></div>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <div><div class="muted">Crank (L2)</div><select id="crankSelect"></select></div>
+        <div><div class="muted">Coupler (L3)</div><select id="couplerSelect"></select></div>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <div><div class="muted">Follower (L4)</div><select id="followerSelect"></select></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <div><div class="muted" id="driveLabel">Crank angle (deg, 0-360)</div><input id="inputAngle" type="number" value="45"></div>
+        <div><div class="muted">Step</div><input id="stepSize" type="number" value="1" step="0.5"></div>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <div>
+          <div class="muted">Configuration Mode</div>
+          <select id="branchSelect">
+            <option value="auto">Auto-Track (Smooth)</option>
+            <option value="1">Configuration 1</option>
+            <option value="2">Configuration 2</option>
+          </select>
+        </div>
+        <div></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="stepMinusBtn">- Step</button>
+        <button class="btn" id="stepPlusBtn">+ Step</button>
+        <button class="btn good" id="playBtn">Play (Animate)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted"><b>Link Lengths</b></div>
+      <div class="grid" style="margin-top:6px">
+        <div><div class="muted">L1 (Ground)</div><input id="l1LenInput" type="number" step="0.1" placeholder="-"></div>
+        <div><div class="muted">L2 (Crank)</div><input id="l2LenInput" type="number" step="0.1" placeholder="-"></div>
+      </div>
+      <div class="grid" style="margin-top:6px">
+        <div><div class="muted">L3 (Coupler)</div><input id="l3LenInput" type="number" step="0.1" placeholder="-"></div>
+        <div><div class="muted">L4 (Follower)</div><input id="l4LenInput" type="number" step="0.1" placeholder="-"></div>
+      </div>
+      <button class="btn good" id="applyLengthsBtn" style="margin-top:8px">Apply Lengths</button>
+    </div>
+
+    <div class="card"><div id="selectionInfo" class="box">Nothing selected.</div></div>
+
+    <div class="card">
+      <div class="row">
+        <span class="badge" id="dofBadge">DOF 0</span>
+        <span class="badge" id="typeBadge">Type -</span>
+        <span class="badge" id="statusBadge">Status -</span>
+      </div>
+      <div id="analysisBox" class="box" style="margin-top:8px">Create a graph and assign roles.</div>
+    </div>
+
+    <div class="card"><div class="list" id="entityList"></div></div>
+  </div>
+</div>
+
+<script>
+const c = document.getElementById('scene');
+const x = c.getContext('2d');
+const ui = {
+  selectToolBtn: document.getElementById('selectToolBtn'),
+  nodeToolBtn: document.getElementById('nodeToolBtn'),
+  linkToolBtn: document.getElementById('linkToolBtn'),
+  revoluteToolBtn: document.getElementById('revoluteToolBtn'),
+  calcDofBtn: document.getElementById('calcDofBtn'),
+  solveBtn: document.getElementById('solveBtn'),
+  clearBtn: document.getElementById('clearBtn'),
+  inputAngle: document.getElementById('inputAngle'),
+  stepSize: document.getElementById('stepSize'),
+  branchSelect: document.getElementById('branchSelect'),
+  groundSelect: document.getElementById('groundSelect'),
+  groundAngleInput: document.getElementById('groundAngleInput'),
+  crankSelect: document.getElementById('crankSelect'),
+  couplerSelect: document.getElementById('couplerSelect'),
+  followerSelect: document.getElementById('followerSelect'),
+  selectionInfo: document.getElementById('selectionInfo'),
+  analysisBox: document.getElementById('analysisBox'),
+  entityList: document.getElementById('entityList'),
+  dofBadge: document.getElementById('dofBadge'),
+  typeBadge: document.getElementById('typeBadge'),
+  statusBadge: document.getElementById('statusBadge'),
+  stepMinusBtn: document.getElementById('stepMinusBtn'),
+  stepPlusBtn: document.getElementById('stepPlusBtn'),
+  playBtn: document.getElementById('playBtn'),
+  l1LenInput: document.getElementById('l1LenInput'),
+  l2LenInput: document.getElementById('l2LenInput'),
+  l3LenInput: document.getElementById('l3LenInput'),
+  l4LenInput: document.getElementById('l4LenInput'),
+  applyLengthsBtn: document.getElementById('applyLengthsBtn'),
+  resetPanBtn: document.getElementById('resetPanBtn'),
+  driveLabel: document.getElementById('driveLabel')
+};
+
+let mode = 'select', nodes = [], links = [], joints = [];
+let selected = null, selectedType = null, drag = null, offx = 0, offy = 0;
+let pendingNodes = [];
+let playing = false, playTimer = null;
+let groundAngleValue = 0;
+let isSolverValid = true;
+let panX = 0, panY = 0, isPanning = false, startPanX = 0, startPanY = 0;
+let driveMode = 'crank';
+const R = 14, barW = 25;
+
+const byId = (arr, id) => arr.find(z => z.id === id);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const wrap360 = v => ((v % 360) + 360) % 360;
+const angleDeg = (a, b) => wrap360(Math.atan2(-(b.y - a.y), b.x - a.x) * 180 / Math.PI);
+const pointFromAngle = (origin, angDeg, length) => {
+  const th = angDeg * Math.PI / 180;
+  return { x: origin.x + length * Math.cos(th), y: origin.y - length * Math.sin(th) };
+};
+
+function getLinkNodes(link) {
+  if (link.nodes && Array.isArray(link.nodes)) return link.nodes;
+  return [link.a, link.b].filter(Boolean);
+}
+
+function setMode(m) {
+  if (mode === 'link' && m !== 'link') {
+    pendingNodes = [];
+    ui.linkToolBtn.textContent = 'Link';
+    ui.linkToolBtn.classList.remove('good');
+  }
+  mode = m;
+  [ui.selectToolBtn, ui.nodeToolBtn, ui.linkToolBtn, ui.revoluteToolBtn]
+    .forEach(b => b.classList.remove('active'));
+  ({ select: ui.selectToolBtn, node: ui.nodeToolBtn, link: ui.linkToolBtn, revolute: ui.revoluteToolBtn })[m].classList.add('active');
+}
+
+function addNode(px, py) {
+  nodes.push({ id: 'N' + nodes.length, x: px, y: py, kind: null, label: null });
+  syncRoles(); draw();
+}
+
+function handleNodeClickInLinkTool(node) {
+  if (pendingNodes.includes(node.id)) return;
+  pendingNodes.push(node.id);
+
+  if (pendingNodes.length === 1) {
+    ui.linkToolBtn.textContent = 'Finish Link (1)';
+    ui.linkToolBtn.classList.add('good');
+  } else if (pendingNodes.length === 2) {
+    ui.linkToolBtn.textContent = 'Finish Link (2)';
+  } else if (pendingNodes.length === 3) {
+    completeLink();
+  }
+  draw();
+}
+
+function completeLink() {
+  if (pendingNodes.length >= 2) {
+    const sortedKey = [...pendingNodes].sort().join('-');
+    const exists = links.some(l => getLinkNodes(l).sort().join('-') === sortedKey);
+    if (!exists) {
+      links.push({
+        id: 'L' + links.length,
+        nodes: [...pendingNodes],
+        a: pendingNodes[0],
+        b: pendingNodes[1]
+      });
+      syncRoles();
+    }
+  }
+  pendingNodes = [];
+  ui.linkToolBtn.textContent = 'Link';
+  ui.linkToolBtn.classList.remove('good');
+  draw();
+}
+
+function addJoint(kind, nid) {
+  const n = byId(nodes, nid);
+  if (!n) return;
+  n.kind = 'revolute';
+  n.label = null;
+  const existingIndex = joints.findIndex(j => j.node === nid);
+  if (existingIndex >= 0) joints[existingIndex] = { id: n.id, label: n.label, kind: 'revolute', node: nid, x: n.x, y: n.y };
+  else joints.push({ id: n.id, label: n.label, kind: 'revolute', node: nid, x: n.x, y: n.y });
+  draw();
+}
+
+function syncRoles() {
+  const opts = links.map(l => `<option value="${l.id}">${l.id}</option>`).join('');
+  [ui.groundSelect, ui.crankSelect, ui.couplerSelect, ui.followerSelect].forEach(s => s.innerHTML = `<option value="">-</option>` + opts);
+}
+
+function nodeAt(px, py) { return nodes.find(n => Math.hypot(n.x - px, n.y - py) <= R); }
+
+function linkAt(px, py) {
+  return links.find(l => {
+    const lNodes = getLinkNodes(l).map(id => byId(nodes, id)).filter(Boolean);
+    if (lNodes.length === 2) {
+      return segDist({ x: px, y: py }, lNodes[0], lNodes[1]) < 12;
+    } else if (lNodes.length > 2) {
+      return pointInPolygon({ x: px, y: py }, lNodes);
+    }
+    return false;
+  });
+}
+
+function pointInPolygon(p, polygon) {
+  let isInside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x, yi = polygon[i].y;
+    const xj = polygon[j].x, yj = polygon[j].y;
+    const intersect = ((yi > p.y) !== (yj > p.y)) && (p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi);
+    if (intersect) isInside = !isInside;
+  }
+  return isInside;
+}
+
+function segDist(p, a, b) {
+  const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+  if (!l2) return Math.hypot(p.x - a.x, p.y - a.y);
+  let t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + t * (b.x - a.x)), p.y - (a.y + t * (b.y - a.y)));
+}
+
+function jointAt(px, py) { return joints.find(j => Math.hypot(j.x - px, j.y - py) < 10); }
+
+function selectedInfo() {
+  if (!selected) return 'Nothing selected.';
+  if (selectedType === 'node') return `Node ${selected.id}<br>Joint ${selected.kind || 'unset'}<br>Label ${selected.label || '-'}`;
+  if (selectedType === 'link') {
+    const lNodes = getLinkNodes(selected);
+    if (lNodes.length === 2) {
+      const a = byId(nodes, lNodes[0]), b = byId(nodes, lNodes[1]);
+      return `Link ${selected.id} (Binary)<br>${lNodes[0]} to ${lNodes[1]}<br>Length ${dist(a, b).toFixed(2)}<br>Angle ${angleDeg(a, b).toFixed(1)}deg`;
+    }
+    return `Link ${selected.id} (Tertiary / N-ary)<br>Nodes: ${lNodes.join(', ')}`;
+  }
+  if (selectedType === 'joint') return `Joint ${selected.label}<br>Type ${selected.kind}<br>On node ${selected.node}`;
+  return 'Nothing selected.';
+}
+
+function renderList() {
+  ui.entityList.innerHTML =
+    nodes.map(n => `<div class="item">Node ${n.id} <span class="badge">${n.label || 'unset'}</span></div>`).join('') +
+    links.map(l => `<div class="item">Link ${l.id} <span class="badge">${getLinkNodes(l).join('-')}</span></div>`).join('') +
+    joints.map(j => `<div class="item">Joint ${j.label} <span class="badge">${j.kind}</span></div>`).join('') ||
+    '<div class="item">No entities yet.</div>';
+}
+
+function linkLength(l) { 
+  const lNodes = getLinkNodes(l);
+  const a = byId(nodes, lNodes[0]), b = byId(nodes, lNodes[1]); 
+  return dist(a, b); 
+}
+
+function sharedNode(l1, l2) {
+  const ends1 = getLinkNodes(l1), ends2 = getLinkNodes(l2);
+  return ends1.find(e => ends2.includes(e)) || null;
+}
+
+function circleIntersect(p1, r1, p2, r2) {
+  const dx = p2.x - p1.x, dy = p2.y - p1.y, d = Math.hypot(dx, dy);
+  const eps = 1e-4;
+  if (d > r1 + r2 + eps || d < Math.abs(r1 - r2) - eps || d < 1e-9) return null;
+  const cd = Math.max(Math.abs(r1 - r2), Math.min(r1 + r2, d));
+  const a = (r1 * r1 - r2 * r2 + cd * cd) / (2 * cd);
+  const h2 = r1 * r1 - a * a;
+  const h = h2 > 0 ? Math.sqrt(h2) : 0;
+  const mx = p1.x + a * dx / cd, my = p1.y + a * dy / cd;
+  const rx = -dy * h / cd, ry = dx * h / cd;
+  return [{ x: mx + rx, y: my + ry }, { x: mx - rx, y: my - ry }];
+}
+
+function roleLinks() {
+  const g = byId(links, ui.groundSelect.value), c = byId(links, ui.crankSelect.value),
+        cou = byId(links, ui.couplerSelect.value), f = byId(links, ui.followerSelect.value);
+  return { g, c, cou, f };
+}
+
+function rolePivots() {
+  const { g, c, cou, f } = roleLinks();
+  if (!g || !c || !cou || !f) return null;
+  const O2 = sharedNode(g, c), O4 = sharedNode(g, f), B = sharedNode(c, cou), Cn = sharedNode(cou, f);
+  if (!O2 || !O4 || !B || !Cn) return null;
+  return { g, c, cou, f, O2, O4, B, Cn };
+}
+
+function crankAngleDeg() {
+  const piv = rolePivots(); if (!piv) return null;
+  const O2n = byId(nodes, piv.O2), Bn = byId(nodes, piv.B);
+  return angleDeg(O2n, Bn);
+}
+function followerAngleDeg() {
+  const piv = rolePivots(); if (!piv) return null;
+  const O4n = byId(nodes, piv.O4), Cn = byId(nodes, piv.Cn);
+  return angleDeg(O4n, Cn);
+}
+function couplerAngleDeg() {
+  const piv = rolePivots(); if (!piv) return null;
+  const Bn = byId(nodes, piv.B), Cn = byId(nodes, piv.Cn);
+  return angleDeg(Bn, Cn);
+}
+function groundAngleFromGeometry() {
+  const piv = rolePivots(); if (!piv) return null;
+  const O2n = byId(nodes, piv.O2), O4n = byId(nodes, piv.O4);
+  return angleDeg(O2n, O4n);
+}
+
+function solveFourBar(angleDegVal) {
+  const piv = rolePivots(); if (!piv) return false;
+  const { c, cou, f, O2, O4, B, Cn } = piv;
+  const O2n = byId(nodes, O2), O4n = byId(nodes, O4);
+  const cNode = byId(nodes, Cn), bNode = byId(nodes, B);
+  const crankLen = linkLength(c), couplerLen = linkLength(cou), followerLen = linkLength(f);
+
+  const A = pointFromAngle(O2n, angleDegVal, crankLen);
+  bNode.x = A.x; bNode.y = A.y;
+  joints.forEach(j => { if (j.node === B) { j.x = A.x; j.y = A.y; } });
+
+  const sols = circleIntersect(A, couplerLen, O4n, followerLen);
+  if (!sols) { isSolverValid = false; return false; }
+  isSolverValid = true;
+
+  let selectedBranch;
+  if (ui.branchSelect.value === 'auto') {
+    const dist0 = Math.hypot(sols[0].x - cNode.x, sols[0].y - cNode.y);
+    const dist1 = Math.hypot(sols[1].x - cNode.x, sols[1].y - cNode.y);
+    selectedBranch = dist0 <= dist1 ? sols[0] : sols[1];
+  } else {
+    selectedBranch = ui.branchSelect.value === '2' ? sols[1] : sols[0];
+  }
+  cNode.x = selectedBranch.x; cNode.y = selectedBranch.y;
+  joints.forEach(j => { if (j.node === Cn) { j.x = selectedBranch.x; j.y = selectedBranch.y; } });
+  return true;
+}
+
+function solveFourBarByCoupler(thetaDegVal) {
+  const piv = rolePivots(); if (!piv) return false;
+  const { c, cou, f, O2, O4, B, Cn } = piv;
+  const O2n = byId(nodes, O2), O4n = byId(nodes, O4);
+  const bNode = byId(nodes, B), cNode = byId(nodes, Cn);
+  const crankLen = linkLength(c), couplerLen = linkLength(cou), followerLen = linkLength(f);
+
+  const th = thetaDegVal * Math.PI / 180;
+  const u = { x: Math.cos(th), y: -Math.sin(th) };
+  const shiftedCenter = { x: O2n.x + couplerLen * u.x, y: O2n.y + couplerLen * u.y };
+
+  const sols = circleIntersect(O4n, followerLen, shiftedCenter, crankLen);
+  if (!sols) { isSolverValid = false; return false; }
+  isSolverValid = true;
+
+  let chosenC;
+  if (ui.branchSelect.value === 'auto') {
+    const d0 = Math.hypot(sols[0].x - cNode.x, sols[0].y - cNode.y);
+    const d1 = Math.hypot(sols[1].x - cNode.x, sols[1].y - cNode.y);
+    chosenC = d0 <= d1 ? sols[0] : sols[1];
+  } else {
+    chosenC = ui.branchSelect.value === '2' ? sols[1] : sols[0];
+  }
+  const chosenB = { x: chosenC.x - couplerLen * u.x, y: chosenC.y - couplerLen * u.y };
+
+  cNode.x = chosenC.x; cNode.y = chosenC.y;
+  bNode.x = chosenB.x; bNode.y = chosenB.y;
+  joints.forEach(j => {
+    if (j.node === Cn) { j.x = chosenC.x; j.y = chosenC.y; }
+    if (j.node === B) { j.x = chosenB.x; j.y = chosenB.y; }
+  });
+  return true;
+}
+
+function updateAngleDrive() {
+  let a = parseFloat(ui.inputAngle.value) || 0;
+  const wrapped = wrap360(a);
+  if (wrapped !== a) ui.inputAngle.value = wrapped.toFixed(2);
+
+  const ok = driveMode === 'coupler' ? solveFourBarByCoupler(wrapped) : solveFourBar(wrapped);
+
+  if (!ok) {
+    ui.statusBadge.textContent = 'Status: Disconnected';
+    ui.statusBadge.className = 'badge warn';
+    ui.analysisBox.innerHTML = `<span style="color:var(--warn)">Input angle exceeds physical assembly limit. Coupler and follower hidden.</span>`;
+  } else {
+    ui.statusBadge.textContent = 'Status: OK';
+    ui.statusBadge.className = 'badge good';
+  }
+  draw();
+  return ok;
+}
+
+function stepAngle(dir) {
+  const step = parseFloat(ui.stepSize.value) || 1;
+  const curAng = parseFloat(ui.inputAngle.value) || 0;
+  const nextAng = wrap360(curAng + dir * step);
+  ui.inputAngle.value = nextAng.toFixed(2);
+
+  const ok = driveMode === 'coupler' ? solveFourBarByCoupler(nextAng) : solveFourBar(nextAng);
+
+  if (!isSolverValid) {
+    ui.statusBadge.textContent = 'Status: Disconnected';
+    ui.statusBadge.className = 'badge warn';
+    ui.analysisBox.innerHTML = `<span style="color:var(--warn)">Input angle exceeds physical assembly limit. Coupler and follower hidden.</span>`;
+  } else {
+    ui.statusBadge.textContent = 'Status: OK';
+    ui.statusBadge.className = 'badge good';
+  }
+  draw();
+}
+
+function togglePlay() {
+  playing = !playing;
+  ui.playBtn.textContent = playing ? 'Pause' : 'Play (Animate)';
+  ui.playBtn.classList.toggle('warn', playing);
+  if (playing) playTimer = setInterval(() => stepAngle(1), 30);
+  else clearInterval(playTimer);
+}
+
+function setGroundAngle(newAngleDeg) {
+  const piv = rolePivots();
+  if (!piv) {
+    const g = byId(links, ui.groundSelect.value);
+    if (!g) return;
+    const lNodes = getLinkNodes(g);
+    const aNode = byId(nodes, lNodes[0]), bNode = byId(nodes, lNodes[1]);
+    if (!aNode || !bNode) return;
+    const len = dist(aNode, bNode);
+    const newPos = pointFromAngle(aNode, newAngleDeg, len);
+    bNode.x = newPos.x; bNode.y = newPos.y;
+    joints.forEach(j => { if (j.node === lNodes[1]) { j.x = newPos.x; j.y = newPos.y; } });
+    groundAngleValue = newAngleDeg;
+    draw();
+    return;
+  }
+  const { g, O2, O4 } = piv;
+  const O2n = byId(nodes, O2), O4n = byId(nodes, O4);
+  const len = dist(O2n, O4n);
+  const newPos = pointFromAngle(O2n, newAngleDeg, len);
+  O4n.x = newPos.x; O4n.y = newPos.y;
+  joints.forEach(j => { if (j.node === O4) { j.x = newPos.x; j.y = newPos.y; } });
+  groundAngleValue = wrap360(newAngleDeg);
+  draw();
+}
+
+function autoRelabelLinkage() {
+  const { g, c, cou, f } = roleLinks();
+  if (g) g.id = 'L1'; if (c) c.id = 'L2'; if (cou) cou.id = 'L3'; if (f) f.id = 'L4';
+  syncRoles();
+  if (g) ui.groundSelect.value = 'L1';
+  if (c) ui.crankSelect.value = 'L2';
+  if (cou) ui.couplerSelect.value = 'L3';
+  if (f) ui.followerSelect.value = 'L4';
+  const piv = rolePivots(); if (!piv) return;
+  const map = { [piv.O2]: 'A', [piv.B]: 'B', [piv.Cn]: 'C', [piv.O4]: 'D' };
+  Object.keys(map).forEach(nid => {
+    const n = byId(nodes, nid); if (n) n.label = map[nid];
+    const j = joints.find(z => z.node === nid); if (j) j.label = map[nid];
+  });
+}
+
+function updateLengthInputs() {
+  const { g, c, cou, f } = roleLinks();
+  ui.l1LenInput.value = g ? linkLength(g).toFixed(2) : '';
+  ui.l2LenInput.value = c ? linkLength(c).toFixed(2) : '';
+  ui.l3LenInput.value = cou ? linkLength(cou).toFixed(2) : '';
+  ui.l4LenInput.value = f ? linkLength(f).toFixed(2) : '';
+}
+
+function applyAllLengths() {
+  const { g, c, cou, f } = roleLinks();
+  if (!g || !c || !cou || !f) { alert('Please define all linkage roles first.'); return; }
+  const l1Val = parseFloat(ui.l1LenInput.value), l2Val = parseFloat(ui.l2LenInput.value),
+        l3Val = parseFloat(ui.l3LenInput.value), l4Val = parseFloat(ui.l4LenInput.value);
+  if ([l1Val, l2Val, l3Val, l4Val].some(v => isNaN(v) || v <= 0)) {
+    alert('Please enter valid positive numbers for all link lengths.'); return;
+  }
+  const piv = rolePivots(); if (!piv) return;
+  const O2n = byId(nodes, piv.O2), O4n = byId(nodes, piv.O4);
+  const gAng = groundAngleFromGeometry() ?? groundAngleValue;
+  const newO4Pos = pointFromAngle(O2n, gAng, l1Val);
+  O4n.x = newO4Pos.x; O4n.y = newO4Pos.y;
+  joints.forEach(j => { if (j.node === piv.O4) { j.x = newO4Pos.x; j.y = newO4Pos.y; } });
+
+  const cAng = wrap360(parseFloat(ui.inputAngle.value) || 45);
+  const bNode = byId(nodes, piv.B);
+  const newBPos = pointFromAngle(O2n, cAng, l2Val);
+  bNode.x = newBPos.x; bNode.y = newBPos.y;
+  joints.forEach(j => { if (j.node === piv.B) { j.x = newBPos.x; j.y = newBPos.y; } });
+
+  const sols = circleIntersect(newBPos, l3Val, newO4Pos, l4Val);
+  if (!sols) { alert('Linkage assembly failed: specified lengths cannot form a closed loop.'); validate(); return; }
+  const branch = ui.branchSelect.value === '2' ? sols[1] : sols[0];
+  const cNode = byId(nodes, piv.Cn);
+  cNode.x = branch.x; cNode.y = branch.y;
+  joints.forEach(j => { if (j.node === piv.Cn) { j.x = branch.x; j.y = branch.y; } });
+  validate();
+}
+
+function checkGrashof() {
+  const piv = rolePivots(); if (!piv) return { isGrashof: false, label: 'Invalid' };
+  const lengths = [linkLength(piv.g), linkLength(piv.c), linkLength(piv.cou), linkLength(piv.f)];
+  lengths.sort((a, b) => a - b);
+  const S = lengths[0], L = lengths[3], P = lengths[1], Q = lengths[2];
+  const isGrashof = S + L <= P + Q;
+  if (!isGrashof) return { isGrashof: false, label: 'Non-Grashof (Triple Rocker)' };
+  const gLen = linkLength(piv.g), cLen = linkLength(piv.c), fLen = linkLength(piv.f);
+  if (cLen === S) return { isGrashof: true, label: 'Grashof Crank-Rocker' };
+  if (gLen === S) return { isGrashof: true, label: 'Grashof Double Crank' };
+  if (fLen === S) return { isGrashof: true, label: 'Grashof Rocker-Crank (follower rotates)' };
+  return { isGrashof: true, label: 'Grashof Double Rocker' };
+}
+
+function updateDriveModeUI(grashofLabel) {
+  if (grashofLabel === 'Grashof Double Rocker') {
+    driveMode = 'coupler';
+    ui.driveLabel.textContent = 'Coupler angle (deg, 0-360) - drives mechanism';
+    const ca = couplerAngleDeg();
+    if (ca !== null) ui.inputAngle.value = ca.toFixed(2);
+  } else {
+    driveMode = 'crank';
+    ui.driveLabel.textContent = 'Crank angle (deg, 0-360)';
+    const ca = crankAngleDeg();
+    if (ca !== null) ui.inputAngle.value = ca.toFixed(2);
+  }
+}
+
+// Grübler's Simple Form Mobility Calculation
+function computeDOF() {
+  if (links.length === 0) return { dof: 0, n: 0, j1: 0 };
+
+  const n = links.length; 
+  let j1 = 0;
+
+  nodes.forEach(node => {
+    const connectedLinks = links.filter(l => getLinkNodes(l).includes(node.id)).length;
+    if (connectedLinks > 1) {
+      j1 += (connectedLinks - 1);
+    }
+  });
+
+  const dof = 3 * (n - 1) - 2 * j1;
+  return { dof, n, j1 };
+}
+
+function calculateAndDisplayDOF() {
+  const result = computeDOF();
+  ui.dofBadge.textContent = 'DOF ' + result.dof;
+  
+  let explanation = `<b>Grübler's Simple Form:</b><br>` +
+    `Number of Links (L): ${result.n}<br>` +
+    `1-DOF Joints (J): ${result.j1}<br>` +
+    `<b>Formula:</b> DOF = 3(L - 1) - 2J<br>` +
+    `<b>Calculated DOF:</b> ${result.dof}`;
+  
+  ui.analysisBox.innerHTML = explanation;
+  draw();
+}
+
+function validate() {
+  let msg = '';
+  const g = ui.groundSelect.value, c = ui.crankSelect.value, cou = ui.couplerSelect.value, f = ui.followerSelect.value;
+  if (!g) msg = 'Ground not set.';
+  else if (!c) msg = 'Crank not set.';
+  else if (!cou) msg = 'Coupler not set.';
+  else if (!f) msg = 'Follower not set.';
+  else if (g === c) msg = 'Ground and crank must be different links.';
+  else if (c === cou) msg = 'Crank and coupler must be different links.';
+  else if (cou === f) msg = 'Coupler and follower must be different links.';
+  else {
+    const need = [g, c, cou, f];
+    if (new Set(need).size !== need.length) msg = 'Roles must be assigned to distinct links.';
+    else {
+      const G = byId(links, g), I = byId(links, c), CC = byId(links, cou), F = byId(links, f);
+      if (!sharedNode(G, I)) msg = 'Ground and crank must share a joint.';
+      else if (!sharedNode(I, CC)) msg = 'Crank and coupler must share a joint.';
+      else if (!sharedNode(CC, F)) msg = 'Coupler and follower must share a joint.';
+      else if (!sharedNode(F, G)) msg = 'Follower and ground must share a joint.';
+    }
+  }
+
+  if (!msg) {
+    autoRelabelLinkage();
+    updateLengthInputs();
+    const piv = rolePivots();
+    const grashof = checkGrashof();
+    ui.typeBadge.textContent = 'Type: ' + grashof.label;
+    updateDriveModeUI(grashof.label);
+
+    const isValidClosure = driveMode === 'coupler'
+      ? solveFourBarByCoupler(wrap360(parseFloat(ui.inputAngle.value) || 0))
+      : solveFourBar(wrap360(parseFloat(ui.inputAngle.value) || 45));
+
+    if (!isValidClosure && piv) {
+      ui.statusBadge.textContent = 'Status: Disconnected';
+      ui.statusBadge.className = 'badge warn';
+      ui.analysisBox.innerHTML = `<span style="color:var(--warn)">Input angle exceeds physical assembly limit. Coupler and follower hidden.</span>`;
+    } else {
+      ui.statusBadge.textContent = 'Status: OK';
+      ui.statusBadge.className = 'badge good';
+      groundAngleValue = groundAngleFromGeometry() ?? groundAngleValue;
+      ui.groundAngleInput.value = groundAngleValue.toFixed(1);
+      const cAng = crankAngleDeg(), fAng = followerAngleDeg(), couAng = couplerAngleDeg();
+      ui.analysisBox.innerHTML = 'Assignments consistent.<br><b>Link angles</b><br>' +
+        links.map(l => {
+          const lNodes = getLinkNodes(l);
+          const a = byId(nodes, lNodes[0]), b = byId(nodes, lNodes[1]);
+          const role = l.id === g ? 'Ground(L1)' : l.id === c ? 'Crank(L2)' : l.id === cou ? 'Coupler(L3)' : l.id === f ? 'Follower(L4)' : '-';
+          const ang = l.id === g ? groundAngleValue.toFixed(1)
+            : l.id === c ? (cAng !== null ? cAng.toFixed(1) : angleDeg(a, b).toFixed(1))
+            : l.id === cou ? (couAng !== null ? couAng.toFixed(1) : angleDeg(a, b).toFixed(1))
+            : l.id === f ? (fAng !== null ? fAng.toFixed(1) : angleDeg(a, b).toFixed(1))
+            : angleDeg(a, b).toFixed(1);
+          return `${l.id} (${role}): ${ang}deg`;
+        }).join('<br>') +
+        (driveMode === 'coupler' ? '<br><br><i>Double Rocker detected: mechanism is now driven by coupler angle. Crank and follower will oscillate, not rotate continuously.</i>' : '');
+    }
+  } else {
+    ui.statusBadge.textContent = 'Status: Error';
+    ui.statusBadge.className = 'badge bad';
+    ui.typeBadge.textContent = 'Type: -';
+    ui.analysisBox.innerHTML = msg;
+  }
+  renderList();
+  ui.selectionInfo.innerHTML = selectedInfo();
+  draw();
+}
+
+function drawBar(a, b, col) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+  if (!L) return;
+  const nx = -dy / L, ny = dx / L, ex = dx * 0.05, ey = dy * 0.05;
+  x.fillStyle = col; x.strokeStyle = '#0d1220'; x.lineWidth = 2;
+  x.beginPath();
+  x.moveTo(a.x + nx * barW / 2 - ex, a.y + ny * barW / 2 - ey);
+  x.lineTo(b.x + nx * barW / 2 + ex, b.y + ny * barW / 2 + ey);
+  x.lineTo(b.x - nx * barW / 2 + ex, b.y - ny * barW / 2 + ey);
+  x.lineTo(a.x - nx * barW / 2 - ex, a.y - ny * barW / 2 - ey);
+  x.closePath(); x.fill(); x.stroke();
+}
+
+function drawLink(link) {
+  const lNodes = getLinkNodes(link).map(id => byId(nodes, id)).filter(Boolean);
+  if (lNodes.length < 2) return;
+
+  const color = link.id === ui.groundSelect.value ? '#f26d7d' : '#f0c15d';
+
+  if (lNodes.length === 2) {
+    drawBar(lNodes[0], lNodes[1], color);
+  } else {
+    x.fillStyle = color;
+    x.strokeStyle = '#0d1220';
+    x.lineWidth = 2;
+
+    x.beginPath();
+    x.moveTo(lNodes[0].x, lNodes[0].y);
+    for (let i = 1; i < lNodes.length; i++) {
+      x.lineTo(lNodes[i].x, lNodes[i].y);
+    }
+    x.closePath();
+    x.fill();
+    x.stroke();
+
+    lNodes.forEach(p => {
+      x.beginPath();
+      x.arc(p.x, p.y, 10, 0, Math.PI * 2);
+      x.stroke();
+    });
+  }
+
+  let mx = 0, my = 0;
+  lNodes.forEach(n => { mx += n.x; my += n.y; });
+  mx /= lNodes.length; my /= lNodes.length;
+
+  x.fillStyle = '#fff'; x.font = '12px Arial'; x.textAlign = 'center'; x.fillText(link.id, mx, my - 10);
+  
+  if (lNodes.length === 2) {
+    const a = lNodes[0], b = lNodes[1];
+    const cAng = crankAngleDeg(), fAng = followerAngleDeg();
+    if (link.id === ui.groundSelect.value) { x.fillStyle = '#f26d7d'; x.font = 'bold 11px Arial'; x.fillText('GROUND ' + groundAngleValue.toFixed(1) + '\u00b0', mx, my + 14); }
+    if (link.id === ui.crankSelect.value) { x.fillStyle = '#7ae0b0'; x.font = 'bold 11px Arial'; x.fillText('CRANK ' + (cAng !== null ? cAng.toFixed(1) : angleDeg(a, b).toFixed(1)) + '\u00b0', mx, my + 26); }
+    if (link.id === ui.couplerSelect.value) { x.fillStyle = '#6ea8ff'; x.font = 'bold 11px Arial'; x.fillText('COUPLER ' + angleDeg(a, b).toFixed(1) + '\u00b0', mx, my + 38); }
+    if (link.id === ui.followerSelect.value) { x.fillStyle = '#ffd54d'; x.font = 'bold 11px Arial'; x.fillText('FOLLOWER ' + (fAng !== null ? fAng.toFixed(1) : angleDeg(a, b).toFixed(1)) + '\u00b0', mx, my + 50); }
+  }
+}
+
+function drawJoint(j) {
+  x.fillStyle = '#7ae0b0';
+  x.beginPath(); x.arc(j.x, j.y, 8, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#000'; x.lineWidth = 2; x.stroke();
+  x.fillStyle = '#fff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.font = 'bold 13px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.strokeText(j.label, j.x, j.y - 14); x.fillText(j.label, j.x, j.y - 14);
+}
+
+function draw() {
+  x.clearRect(0, 0, c.width, c.height);
+  x.save(); x.translate(panX, panY);
+  for (let i = -2000; i < 3000; i += 40) { x.strokeStyle = 'rgba(120,140,180,.14)'; x.beginPath(); x.moveTo(i, -2000); x.lineTo(i, 3000); x.stroke(); }
+  for (let j = -2000; j < 3000; j += 40) { x.strokeStyle = 'rgba(120,140,180,.14)'; x.beginPath(); x.moveTo(-2000, j); x.lineTo(3000, j); x.stroke(); }
+
+  const piv = rolePivots();
+
+  links.forEach(l => {
+    if (!isSolverValid && piv && (l.id === ui.couplerSelect.value || l.id === ui.followerSelect.value)) return;
+    drawLink(l);
+  });
+
+  if (mode === 'link' && pendingNodes.length > 0) {
+    x.strokeStyle = 'rgba(110,168,255,.6)';
+    x.lineWidth = 2;
+    x.beginPath();
+    const firstNode = byId(nodes, pendingNodes[0]);
+    if (firstNode) {
+      x.moveTo(firstNode.x, firstNode.y);
+      for (let i = 1; i < pendingNodes.length; i++) {
+        const pn = byId(nodes, pendingNodes[i]);
+        if (pn) x.lineTo(pn.x, pn.y);
+      }
+      x.lineTo(mx0, my0);
+      x.stroke();
+    }
+  }
+
+  joints.forEach(j => {
+    if (!isSolverValid && piv && j.node === piv.Cn) return;
+    drawJoint(j);
+  });
+
+  nodes.forEach(n => {
+    if (!isSolverValid && piv && n.id === piv.Cn) return;
+    const isPending = pendingNodes.includes(n.id);
+    x.fillStyle = isPending ? '#ffd54d' : '#dfe8ff'; 
+    x.beginPath(); x.arc(n.x, n.y, R, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = n.kind ? '#7ae0b0' : '#516287'; x.lineWidth = 2; x.stroke();
+    x.fillStyle = '#0d1220'; x.font = 'bold 12px Arial'; x.textAlign = 'center'; x.fillText(n.id, n.x, n.y - 20);
+    if (n.label) { x.fillStyle = '#ffd54d'; x.strokeStyle = '#000'; x.lineWidth = 3; x.font = 'bold 13px Arial'; x.strokeText(n.label, n.x, n.y + 26); x.fillText(n.label, n.x, n.y + 26); }
+  });
+
+  x.restore();
+  ui.dofBadge.textContent = 'DOF ' + computeDOF().dof;
+  renderList();
+  ui.selectionInfo.innerHTML = selectedInfo();
+}
+
+let mx0 = 0, my0 = 0;
+function clearAll() {
+  nodes = []; links = []; joints = [];
+  selected = null; selectedType = null; drag = null; offx = 0; offy = 0; pendingNodes = [];
+  groundAngleValue = 0; ui.groundAngleInput.value = '0'; ui.inputAngle.value = '45';
+  panX = 0; panY = 0;
+  ui.l1LenInput.value = ''; ui.l2LenInput.value = ''; ui.l3LenInput.value = ''; ui.l4LenInput.value = '';
+  driveMode = 'crank'; ui.driveLabel.textContent = 'Crank angle (deg, 0-360)';
+  ui.linkToolBtn.textContent = 'Link';
+  ui.linkToolBtn.classList.remove('good');
+  syncRoles(); draw();
+}
+
+c.addEventListener('mousemove', e => {
+  const r = c.getBoundingClientRect();
+  const screenX = (e.clientX - r.left) * c.width / r.width;
+  const screenY = (e.clientY - r.top) * c.height / r.height;
+  if (isPanning) { panX = screenX - startPanX; panY = screenY - startPanY; draw(); return; }
+  mx0 = screenX - panX; my0 = screenY - panY;
+  if (drag) {
+    drag.x = mx0 - offx; drag.y = my0 - offy;
+    const j = joints.find(z => z.node === drag.id);
+    if (j) { j.x = drag.x; j.y = drag.y; }
+    draw();
+  }
+  if (mode === 'link' && pendingNodes.length > 0) {
+    draw();
+  }
+});
+
+c.addEventListener('mousedown', e => {
+  const r = c.getBoundingClientRect();
+  const screenX = (e.clientX - r.left) * c.width / r.width;
+  const screenY = (e.clientY - r.top) * c.height / r.height;
+  const px = screenX - panX, py = screenY - panY;
+  const n = nodeAt(px, py), l = linkAt(px, py), j = jointAt(px, py);
+
+  if (e.button === 1 || (mode === 'select' && !n && !l && !j)) {
+    isPanning = true; startPanX = screenX - panX; startPanY = screenY - panY; return;
+  }
+  if (mode === 'node') { addNode(px, py); return; }
+  if (mode === 'link') {
+    if (n) handleNodeClickInLinkTool(n);
+    return;
+  }
+  if (mode === 'revolute' && n) { addJoint('revolute', n.id); draw(); return; }
+  if (mode === 'select') {
+    selected = null; selectedType = null; drag = null;
+    if (j) { selected = j; selectedType = 'joint'; }
+    else if (l) { selected = l; selectedType = 'link'; }
+    else if (n) { selected = n; selectedType = 'node'; drag = n; offx = px - n.x; offy = py - n.y; }
+    draw();
+  }
+});
+
+window.addEventListener('mouseup', () => { drag = null; isPanning = false; });
+
+ui.selectToolBtn.onclick = () => setMode('select');
+ui.nodeToolBtn.onclick = () => setMode('node');
+ui.linkToolBtn.onclick = () => {
+  if (mode === 'link' && pendingNodes.length > 0) {
+    completeLink();
+  } else {
+    setMode('link');
+  }
+};
+ui.revoluteToolBtn.onclick = () => setMode('revolute');
+ui.calcDofBtn.onclick = () => calculateAndDisplayDOF();
+ui.clearBtn.onclick = () => clearAll();
+ui.solveBtn.onclick = () => validate();
+ui.resetPanBtn.onclick = () => { panX = 0; panY = 0; draw(); };
+[ui.groundSelect, ui.crankSelect, ui.couplerSelect, ui.followerSelect].forEach(s => s.onchange = () => validate());
+ui.inputAngle.addEventListener('input', updateAngleDrive);
+ui.branchSelect.addEventListener('change', updateAngleDrive);
+ui.stepMinusBtn.onclick = () => stepAngle(-1);
+ui.stepPlusBtn.onclick = () => stepAngle(1);
+ui.playBtn.onclick = () => togglePlay();
+ui.groundAngleInput.addEventListener('input', () => setGroundAngle(parseFloat(ui.groundAngleInput.value) || 0));
+ui.applyLengthsBtn.onclick = () => applyAllLengths();
+
+draw();
+</script>
+</body>
+</html>
